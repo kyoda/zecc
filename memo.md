@@ -68,6 +68,79 @@ GPR
 
 ***
 
+### Flags Register（フラグレジスタ）
+
+CPUの演算結果の状態や、CPUの動作を制御する情報を保持するレジスタ。
+
+| Register | Size | 説明 |
+|---|---|---|
+| RFLAGS | 64bit | x86-64のフラグレジスタ |
+| EFLAGS | 32bit | RFLAGSの下位32bit |
+| FLAGS | 16bit | RFLAGSの下位16bit |
+
+#### レジスタの構造
+
+```text
+ 63                           32 31           16 15            0
++-------------------------------+---------------+---------------+
+|                               |               |               |
++-------------------------------+---------------+---------------+
+|<--------------------------- RFLAGS -------------------------->|
+                                |<----------- EFLAGS ---------->|
+                                                |<--- FLAGS --->|
+```
+
+#### RFLAGSのビット配置（下位16bit）
+
+```text
+Bit  15 14 13 12 11 10  9  8  7  6  5  4  3  2  1  0
+     ------------------------------------------------
+      -  -  -  - OF DF IF TF SF ZF  - AF  - PF  - CF
+```
+
+- 右端の最下位ビット（LSB）をbit 0とする。
+- 各フラグは1bitで表現される。
+- `-` はこの図では説明を省略しているビット。
+
+### CPU Status Flags（状態フラグ）
+
+| Flag | Bit | Full Name | 意味 |
+|---|---:|---|---|
+| CF | 0 | Carry Flag | 桁上がり・桁借り |
+| PF | 2 | Parity Flag | 結果の下位8bitに含まれる1の個数が偶数 |
+| AF | 4 | Auxiliary Carry Flag | bit 3とbit 4の間の桁上がり・桁借り |
+| ZF | 6 | Zero Flag | 演算結果が0 |
+| SF | 7 | Sign Flag | 演算結果の最上位ビット |
+| OF | 11 | Overflow Flag | 符号付き整数のオーバーフロー |
+
+Bit列はRFLAGS内のビット位置を表す。
+
+例えば、ZFはbit 6に配置されている。
+
+```text
+00000000 01000000
+          ^
+          ZF (bit 6)
+```
+
+ZFのビットマスク：
+
+- Binary: `00000000 01000000`
+- Hex: `0x0040`
+- C: `1ULL << 6`
+
+通常の比較演算では、ビット位置を直接意識する必要はない。
+SETccやJccなどの命令が該当するフラグを参照する。
+
+#### その他のフラグ
+
+| Flag | Bit | Full Name | 意味 |
+|---|---:|---|---|
+| TF | 8 | Trap Flag | シングルステップ実行 |
+| IF | 9 | Interrupt Flag | マスク可能な割り込みの許可 |
+| DF | 10 | Direction Flag | 文字列命令の処理方向 |
+
+
 ## FLAGS
 
 | Flag | 名前            | 意味                   |
@@ -305,6 +378,148 @@ displacement(base, index, scale)
 
 ***
 
+
+### Comparison Instructions（比較命令）
+
+| Mnemonic | Full Name | 処理 |
+|---|---|---|
+| cmp | Compare | 減算結果に基づいてフラグを設定する |
+| test | Test | ビットANDの結果に基づいてフラグを設定する |
+
+CMPとTESTは演算結果をオペランドに書き戻さない。
+
+```asm
+cmp eax, edi     # eax - edi
+test eax, eax    # eax & eax
+```
+
+### Signed / Unsigned Comparison
+
+CMPは内部的に減算を行う。
+
+```text
+lhs - rhs
+```
+
+比較対象がsignedかunsignedかによって、
+参照するフラグが異なる。
+
+#### Unsigned Comparison
+
+CF（Carry Flag）を利用する。
+
+減算においてCFは桁借り（Borrow）の有無を示す。
+
+| Condition | 意味 |
+|---|---|
+| CF = 1 | lhs < rhs |
+| CF = 0 | lhs >= rhs |
+
+#### Signed Comparison
+
+SF（Sign Flag）とOF（Overflow Flag）を利用する。
+
+SFは演算結果の最上位ビットを示すが、
+オーバーフローが発生すると、本来の数学的な結果と
+格納された結果の符号が逆になる。
+
+8bit signed integerの範囲：-128 ～ 127
+
+| Expression | Mathematical Result | 8bit Result | SF | OF |
+|---|---:|---:|---:|---:|
+| 3 - 5 | -2 | -2 | 1 | 0 |
+| 5 - 3 | 2 | 2 | 0 | 0 |
+| 127 - (-1) | 128 | -128 | 1 | 1 |
+| -128 - 1 | -129 | 127 | 0 | 1 |
+
+OFが1の場合は、SFの意味を反転させて判断する。
+
+| SF | OF | SF XOR OF | Mathematical Result |
+|---:|---:|---:|---|
+| 0 | 0 | 0 | Zero or positive |
+| 1 | 0 | 1 | Negative |
+| 0 | 1 | 1 | Negative |
+| 1 | 1 | 0 | Positive |
+
+したがって、CMPによるsigned比較では以下が成立する。
+
+| Condition | 意味 |
+|---|---|
+| SF != OF | lhs < rhs |
+| SF == OF | lhs >= rhs |
+| SF == OF && ZF == 0 | lhs > rhs |
+
+### Condition Codes（条件コード）
+
+ccはCondition Codeの略。
+
+x86のニーモニックでは、signedとunsignedの
+大小比較を異なる英単語で区別している。
+
+| Code | Full Name | 意味 | Condition |
+|---|---|---|---|
+| e | Equal | 等しい | ZF == 1 |
+| ne | Not Equal | 等しくない | ZF == 0 |
+| l | Less | signedの小なり | SF != OF |
+| le | Less or Equal | signedの以下 | ZF \|\| SF != OF |
+| g | Greater | signedの大なり | !ZF && SF == OF |
+| ge | Greater or Equal | signedの以上 | SF == OF |
+| b | Below | unsignedの小なり | CF == 1 |
+| be | Below or Equal | unsignedの以下 | CF \|\| ZF |
+| a | Above | unsignedの大なり | !CF && !ZF |
+| ae | Above or Equal | unsignedの以上 | CF == 0 |
+| p | Parity | パリティあり | PF == 1 |
+| np | Not Parity | パリティなし | PF == 0 |
+
+Less / Greater はsigned比較、
+Below / Above はunsigned比較を表す。
+
+### Conditional Instructions（条件付き命令）
+
+| Instruction | Full Name | 処理 |
+|---|---|---|
+| SETcc | Set Byte on Condition | 条件に応じて0または1を格納する |
+| Jcc | Jump on Condition | 条件を満たす場合にジャンプする |
+| CMOVcc | Conditional Move | 条件を満たす場合に値を転送する |
+
+これらの命令はフラグを参照するが、変更しない。
+
+SETccのSetはフラグの設定ではなく、
+条件の真偽値を格納することを意味する。
+
+#### 同じ条件コードを使用した例
+
+```asm
+sete al          # al = (ZF == 1)
+je .L1           # if (ZF == 1) goto .L1
+cmove rax, rdi   # if (ZF == 1) rax = rdi
+```
+
+#### C言語の比較演算子とSETccの対応
+
+| Operator | Signed | Unsigned |
+|---|---|---|
+| == | sete | sete |
+| != | setne | setne |
+| < | setl | setb |
+| <= | setle | setbe |
+| > | setg | seta |
+| >= | setge | setae |
+
+#### 比較演算の実装例
+
+```asm
+cmp eax, edi
+setl al
+movzx eax, al
+```
+
+C言語では比較演算の結果はint型の0または1となる。
+
+SETccは8bitの値を書き込むため、
+MOVZXを使用して32bitにゼロ拡張する。
+
+
 # 4. x86-64 Instructions
 
 ## 4.1 Data Movement
@@ -498,6 +713,184 @@ mov s b l
 | u32 → u64 | `mov eax, eax`  | 32bitレジスタ書込みで上位32bitが0になる |
 
 ***
+
+### SSE Instruction Naming（SSE命令の命名規則）
+
+| Suffix | Full Name | 意味 | Data Layout (128bit XMM) |
+|---|---|---|---|
+| ss | Scalar Single-precision | 単精度スカラー | 32bit x 1 |
+| sd | Scalar Double-precision | 倍精度スカラー | 64bit x 1 |
+| ps | Packed Single-precision | 単精度パック | 32bit x 4 |
+| pd | Packed Double-precision | 倍精度パック | 64bit x 2 |
+
+- Scalar: 単一の値を処理する。
+- Packed: 複数の値を並列に処理する。
+- Single-precision: 単精度浮動小数点（float）
+- Double-precision: 倍精度浮動小数点（double）
+
+### Floating-Point Arithmetic（浮動小数点演算）
+
+| Operator | Mnemonic | float | double |
+|---|---|---|---|
+| + | Add | addss | addsd |
+| - | Subtract | subss | subsd |
+| * | Multiply | mulss | mulsd |
+| / | Divide | divss | divsd |
+| Compare | Unordered Compare | ucomiss | ucomisd |
+
+#### Floating-Point Negation（符号反転）
+
+SSEには浮動小数点数専用のNEG命令がない。
+IEEE 754の符号ビットをXORで反転する。
+
+| Type | Sign Bit | Sign Mask | Instruction |
+|---|---:|---|---|
+| float | 31 | 0x80000000 | xorps |
+| double | 63 | 0x8000000000000000 | xorpd |
+
+```asm
+# float
+mov eax, 0x80000000
+movd xmm1, eax
+xorps xmm0, xmm1
+
+# double
+mov rax, 0x8000000000000000
+movq xmm1, rax
+xorpd xmm0, xmm1
+```
+
+### Floating-Point Comparison（浮動小数点比較）
+
+#### UCOMISS / UCOMISD
+
+- UCOMISS: Unordered Compare Scalar Single-Precision
+- UCOMISD: Unordered Compare Scalar Double-Precision
+
+ニーモニックの覚え方：
+
+| Part | Meaning | 説明 |
+|---|---|---|
+| U | Unordered | 順序付け不能な比較 |
+| COM | Compare | 比較 |
+| I | Integer Flags | 比較結果をEFLAGSに反映 |
+| SS | Scalar Single-precision | float |
+| SD | Scalar Double-precision | double |
+
+浮動小数点版のCMPに相当する。
+
+```asm
+ucomiss xmm0, xmm1    # float comparison
+ucomisd xmm0, xmm1    # double comparison
+```
+
+#### 比較命令の違い
+
+| Instruction | Operand Type | Result Destination |
+|---|---|---|
+| cmp | Integer | EFLAGS |
+| cmpss | float | XMM register |
+| cmpsd | double | XMM register |
+| comiss | float | EFLAGS |
+| comisd | double | EFLAGS |
+| ucomiss | float | EFLAGS |
+| ucomisd | double | EFLAGS |
+
+#### UCOMISS / UCOMISDによるフラグの設定
+
+| Comparison | ZF | PF | CF |
+|---|---:|---:|---:|
+| lhs > rhs | 0 | 0 | 0 |
+| lhs == rhs | 1 | 0 | 0 |
+| lhs < rhs | 0 | 0 | 1 |
+| Unordered (NaN) | 1 | 1 | 1 |
+
+OF、SF、AFは0にクリアされる。
+
+整数のCMPとは異なり、減算結果に基づく
+フラグの設定ではない。
+
+PFはパリティではなく、比較結果が
+Unorderedであることを示す。
+
+浮動小数点比較ではCFとZFを使用するため、
+SETAやSETBなどの条件コードを利用する。
+浮動小数点数をunsignedとして扱うわけではない。
+
+### NaN / Unordered Comparison
+
+NaNはNot a Numberの略。
+
+NaNを含む比較はUnordered（順序付け不能）となる。
+
+#### NaNを含む比較の結果
+
+| Operator | Result |
+|---|---|
+| == | false |
+| != | true |
+| < | false |
+| <= | false |
+| > | false |
+| >= | false |
+
+NaNを含む比較ではZF、PF、CFがすべて1となるため、
+SETccだけでは正しい比較結果が得られない場合がある。
+
+#### SETccとNaN判定の組み合わせ
+
+| Operator | SETcc | Additional Check | Combination |
+|---|---|---|---|
+| == | sete | setnp | AND |
+| != | setne | setp | OR |
+| < | setb | setnp | AND |
+| <= | setbe | setnp | AND |
+| > | seta | - | - |
+| >= | setae | - | - |
+
+#### 等価比較の実装例（float）
+
+```asm
+ucomiss xmm0, xmm1
+sete al
+setnp dl
+and al, dl
+movzx eax, al
+```
+
+SETEだけではNaNの場合も1となるため、
+SETNPによる判定結果とANDを取る。
+
+#### オペランドの順序を利用した比較
+
+< と <= は比較対象の順序を逆にすることで、
+追加のNaN判定を省略できる。
+
+| Operator | Comparison | SETcc |
+|---|---|---|
+| < | ucomiss xmm1, xmm0 | seta |
+| <= | ucomiss xmm1, xmm0 | setae |
+| > | ucomiss xmm0, xmm1 | seta |
+| >= | ucomiss xmm0, xmm1 | setae |
+
+doubleの場合はUCOMISDを使用する。
+
+#### COMIとUCOMIの違い
+
+比較が完了した場合に設定されるフラグは同じ。
+NaNに対するInvalid Operation例外の発生条件が異なる。
+
+| Instruction | Quiet NaN | Signaling NaN |
+|---|---|---|
+| COMISS / COMISD | Exception | Exception |
+| UCOMISS / UCOMISD | No exception | Exception |
+
+- Quiet NaN (QNaN): 通常はInvalid Operation例外を発生させず伝播するNaN。
+- Signaling NaN (SNaN): 演算時にInvalid Operation例外を通知するためのNaN。
+
+例外がマスクされていない場合、例外の発生によって
+比較命令が完了せず、EFLAGSが更新されないことがある。
+
 
 # 5. Type Conversion / Cast
 
@@ -1287,3 +1680,4 @@ parse
 
 翻訳フェーズと実装上の関数分割は必ずしも1対1で一致させる必要はない。
 重要なのは、C規格上必要な処理順を守ること。
+

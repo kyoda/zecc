@@ -1070,9 +1070,54 @@ static void gen_expr(Node *n) {
 
   //Binary operators
 
-  //if (is_flonum(n->ty)) {
-  //  return;
-  //}
+  if (is_flonum(n->lhs->ty)) {
+    char *sz = (n->lhs->ty->kind == TY_FLOAT) ? "ss" : "sd";
+    switch (n->kind) {
+    case ND_ADD:
+      gen_expr(n->lhs);
+      pushf();
+      gen_expr(n->rhs);
+      pushf();
+      popf("xmm1");
+      popf("xmm0");
+      println("  add%s xmm0, xmm1", sz);
+
+      return;
+    case ND_EQ:
+    case ND_NEQ:
+    case ND_LT:
+    case ND_LE:
+      gen_expr(n->lhs);
+      pushf();
+      gen_expr(n->rhs);
+      pushf();
+      popf("xmm1");
+      popf("xmm0");
+      println("  ucomi%s xmm0, xmm1", sz);
+
+
+      if (n->kind == ND_EQ) {
+        println("  sete al");
+        println("  setnp dl");
+        println("  and al, dl");
+      } else if (n->kind == ND_NEQ) {
+        println("  setne al");
+        println("  setnp dl");
+        println("  and al, dl");
+      } else if (n->kind == ND_LT) {
+        println("  setb al");
+      } else if (n->kind == ND_LE) {
+        println("  setbe al");
+      }
+
+      println("  movzx eax, al");
+
+      return;
+    default:
+      error("invalid expression");
+    }
+
+  }
 
   gen_expr(n->lhs);
   push();

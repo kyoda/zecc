@@ -102,10 +102,17 @@ int main() {
   ASSERT(4, sizeof(0.4F));
   ASSERT(8, sizeof(.0e3));
   ASSERT(4, sizeof(.0e3f));
-  //ASSERT(8, sizeof(2.0l));
-  //ASSERT(8, sizeof(5.0L));
+  //ASSERT(8, sizeof(2.0l)); //gcc: 16bit, clang: 8bit
+  //ASSERT(8, sizeof(5.0L)); //gcc: 16bit, clang: 8bit
   ASSERT(0.0, 0.0f + 0.1);
   ASSERT(1, ({ 0.0 + 0.1 == 0.1; }));
+  ASSERT(1, ({ 0.3 > 0.1; }));
+  ASSERT(1, ({ 0.3 >= 0.1; }));
+  ASSERT(1, ({ 0.3 >= 0.3; }));
+  ASSERT(0, ({ 0.3 <= 0.1; }));
+  ASSERT(0, ({ 0.33f < 0.3; }));
+  ASSERT(1, ({ 2e3 == 2e3; }));
+  ASSERT(0, ({ 2e3 != 2e3; }));
 
 
   printf("OK\n");
