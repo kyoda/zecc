@@ -8,22 +8,53 @@ The implementation is inspired by and references parts of [chibicc](https://gith
 
 ## Overview
 
-**zecc** is a self-hosting C compiler that implements a subset of the C language, including lexical analysis, parsing, semantic analysis, and x86-64 code generation.
+**zecc** is a small C compiler under active development
+with the goal of becoming self-hosting.
 
-It targets the System V AMD64 ABI and currently generates Intel-syntax x86-64 assembly.
+It implements a subset of the C language, including
+lexical analysis, parsing, semantic analysis,
+and x86-64 code generation.
+
+It targets the System V AMD64 ABI and generates
+Intel-syntax x86-64 assembly.
 
 ## Features
 
 - Handwritten recursive descent parser
-- Supports:
-  - Integer types and pointer types
-  - Arithmetic and logical expressions
-  - Function definitions and calls
+- Type system
+  - Signed and unsigned integer types
+  - Floating-point types (`float`, `double`, partially supported)
+  - Pointer and array types
+  - Structs, unions, and enums (partially supported)
+  - Type definitions (`typedef`)
+  - Type casts and usual arithmetic conversions
+  - `sizeof` and `_Alignof`
+- Expressions
+  - Integer arithmetic, comparison, logical, and bitwise operations
+  - Floating-point addition, negation, and comparisons
+  - Pointer arithmetic
+  - Constant expressions
+  - Compound literals
+- Variables
   - Local and global variables
-  - `if`, `for`, `while`, `return`, `switch`, `goto`, `break`, `continue`
-  - Structs, unions, enums (partially supported)
-  - Arrays and compound literals
-- Generates x86-64 assembly code
+  - Static global variables
+  - Variable initialization
+  - External declarations
+- Control flow
+  - `if`, `else`, `switch`, `case`, `default`
+  - `for`, `while`, `do ... while`
+  - `goto`, `break`, `continue`, `return`
+- Functions
+  - Function declarations, definitions, and calls
+  - Variadic functions (partially supported)
+  - Optional parameter names in function declarations
+- Code generation
+  - x86-64 assembly with Intel syntax
+  - System V AMD64 ABI
+  - SSE/SSE2 instructions for floating-point operations
+- Testing
+  - Comparative testing with GCC
+  - Compile-error tests
 - Designed for educational clarity
 
 ## Project Structure
@@ -73,7 +104,13 @@ make
 make test
 ```
 
-Test using GCC :
+Test using zecc :
+
+```sh
+make zecctest
+```
+
+Test using gcc :
 
 ```sh
 make cctest
